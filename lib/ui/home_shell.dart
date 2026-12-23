@@ -5,7 +5,9 @@ import '../controllers/app_controller.dart';
 import '../data/vault_entry.dart';
 import 'entry_form_screen.dart';
 import 'generator_screen.dart';
+import 'security_screen.dart';
 import 'settings_screen.dart';
+import 'wallet_screen.dart';
 import 'widgets.dart';
 
 class HomeShell extends StatefulWidget {
@@ -59,9 +61,65 @@ class _HomeShellState extends State<HomeShell> {
       final entries = controller.entries.toList();
       final favorites = controller.favorites.length;
       final categories = controller.categoryCount;
+      final report = controller.securityReport;
+      final recentlyUsed = controller.recentlyUsed;
       return ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(24),
+              gradient: LinearGradient(
+                colors: [
+                  Theme.of(context).colorScheme.primary,
+                  Theme.of(context).colorScheme.tertiary,
+                ],
+              ),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.shield_rounded, color: Colors.white, size: 42),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'PasswordBox Premium',
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      Text(
+                        'premium_offline'.tr,
+                        style: const TextStyle(color: Colors.white70),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: ListTile(
+              leading: CircleAvatar(child: Text('${report.score}')),
+              title: Text('security_score'.tr),
+              subtitle: LinearProgressIndicator(
+                value: report.score / 100,
+                minHeight: 6,
+                borderRadius: BorderRadius.circular(3),
+              ),
+              trailing: Badge(
+                label: Text('${report.warningCount}'),
+                child: const Icon(Icons.chevron_right_rounded),
+              ),
+              onTap: () => Get.to<void>(() => const SecurityScreen()),
+            ),
+          ),
+          const SizedBox(height: 12),
           Row(
             children: <Widget>[
               _statCard(
@@ -123,6 +181,49 @@ class _HomeShellState extends State<HomeShell> {
             ],
           ),
           const SizedBox(height: 20),
+          if (controller.favorites.isNotEmpty) ...<Widget>[
+            Text(
+              'favorites'.tr,
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 44,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: controller.favorites
+                    .map(
+                      (e) => Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ActionChip(
+                          avatar: Icon(
+                            categoryIcon(e.category),
+                            size: 16,
+                            color: categoryColor(e.category),
+                          ),
+                          label: Text(e.title),
+                          onPressed: () => setState(() => _index = 4),
+                        ),
+                      ),
+                    )
+                    .toList(),
+              ),
+            ),
+            const SizedBox(height: 16),
+          ],
+          if (recentlyUsed.isNotEmpty) ...<Widget>[
+            Text(
+              'recently_used'.tr,
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            ...recentlyUsed.map((entry) => EntryTile(entry: entry)),
+            const SizedBox(height: 8),
+          ],
           if (entries.isEmpty)
             Card(
               child: Padding(
@@ -231,6 +332,54 @@ class _HomeShellState extends State<HomeShell> {
             );
           }),
         ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Obx(() {
+            final sort = controller.sortMode.value;
+            final favOnly = controller.favoritesOnly.value;
+            final weakOnly = controller.weakOnly.value;
+            return Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                DropdownButton<VaultSort>(
+                  value: sort,
+                  items: [
+                    DropdownMenuItem(
+                      value: VaultSort.recent,
+                      child: Text('sort_recent'.tr),
+                    ),
+                    DropdownMenuItem(
+                      value: VaultSort.name,
+                      child: Text('sort_name'.tr),
+                    ),
+                    DropdownMenuItem(
+                      value: VaultSort.oldestPassword,
+                      child: Text('sort_oldest'.tr),
+                    ),
+                    DropdownMenuItem(
+                      value: VaultSort.recentlyUsed,
+                      child: Text('sort_used'.tr),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) controller.sortMode.value = v;
+                  },
+                ),
+                FilterChip(
+                  label: Text('favorites_only'.tr),
+                  selected: favOnly,
+                  onSelected: (v) => controller.favoritesOnly.value = v,
+                ),
+                FilterChip(
+                  label: Text('weak_only'.tr),
+                  selected: weakOnly,
+                  onSelected: (v) => controller.weakOnly.value = v,
+                ),
+              ],
+            );
+          }),
+        ),
         Expanded(
           child: Obx(() {
             final filtered = controller.filteredEntries;
@@ -286,6 +435,7 @@ class _HomeShellState extends State<HomeShell> {
       'dashboard'.tr,
       'vault'.tr,
       'generator'.tr,
+      'wallet'.tr,
       'favorites'.tr,
       'settings'.tr,
     ];
@@ -306,11 +456,12 @@ class _HomeShellState extends State<HomeShell> {
           _dashboard(context, controller),
           _vault(context, controller),
           const GeneratorScreen(embedded: true),
+          const WalletScreen(),
           _favorites(controller),
           const SettingsScreen(),
         ],
       ),
-      floatingActionButton: _index == 2 || _index == 4
+      floatingActionButton: _index == 2 || _index == 3 || _index == 5
           ? null
           : FloatingActionButton.extended(
               onPressed: () => Get.to<void>(() => const EntryFormScreen()),
@@ -332,6 +483,10 @@ class _HomeShellState extends State<HomeShell> {
           NavigationDestination(
             icon: const Icon(Icons.auto_awesome_rounded),
             label: 'generator'.tr,
+          ),
+          NavigationDestination(
+            icon: const Icon(Icons.account_balance_wallet_rounded),
+            label: 'wallet'.tr,
           ),
           NavigationDestination(
             icon: const Icon(Icons.star_rounded),

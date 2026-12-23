@@ -29,9 +29,9 @@ Future<void> main() async {
 class PasswordBoxApp extends StatelessWidget {
   const PasswordBoxApp({super.key});
 
-  ThemeData _theme(Brightness brightness) {
+  ThemeData _theme(Brightness brightness, int seed) {
     final scheme = ColorScheme.fromSeed(
-      seedColor: const Color(0xFF3949AB),
+      seedColor: Color(seed),
       brightness: brightness,
     );
     return ThemeData(
@@ -40,7 +40,7 @@ class PasswordBoxApp extends StatelessWidget {
       cardTheme: CardThemeData(
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(20),
           side: BorderSide(color: scheme.outlineVariant),
         ),
       ),
@@ -53,6 +53,7 @@ class PasswordBoxApp extends StatelessWidget {
     return Obx(() {
       final themeMode = controller.themeMode.value;
       final localeCode = controller.localeCode.value;
+      final seed = controller.themeSeed.value;
       return Listener(
         onPointerDown: (_) => controller.userActivity(),
         child: GetMaterialApp(
@@ -61,15 +62,13 @@ class PasswordBoxApp extends StatelessWidget {
           translations: AppTranslations(),
           locale: Locale(localeCode),
           fallbackLocale: const Locale('en'),
-          theme: _theme(Brightness.light),
-          darkTheme: _theme(Brightness.dark),
+          theme: _theme(Brightness.light, seed),
+          darkTheme: _theme(Brightness.dark, seed),
           themeMode: themeMode,
           home: Obx(() {
             final state = controller.lockState.value;
             return switch (state) {
-              VaultLockState.loading => const Scaffold(
-                body: Center(child: CircularProgressIndicator()),
-              ),
+              VaultLockState.loading => const _SplashScreen(),
               VaultLockState.setup ||
               VaultLockState.locked => const AuthScreen(),
               VaultLockState.unlocked => const HomeShell(),
@@ -78,5 +77,55 @@ class PasswordBoxApp extends StatelessWidget {
         ),
       );
     });
+  }
+}
+
+class _SplashScreen extends StatelessWidget {
+  const _SplashScreen();
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      body: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [scheme.primary, scheme.tertiary],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+        ),
+        child: Center(
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0.8, end: 1),
+            duration: const Duration(milliseconds: 700),
+            curve: Curves.easeOutBack,
+            builder: (context, scale, child) =>
+                Transform.scale(scale: scale, child: child),
+            child: const Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.lock_rounded, size: 88, color: Colors.white),
+                SizedBox(height: 16),
+                Text(
+                  'PasswordBox',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 34,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                SizedBox(height: 6),
+                Text(
+                  'Premium • Offline-first • Encrypted',
+                  style: TextStyle(color: Colors.white70),
+                ),
+                SizedBox(height: 28),
+                CircularProgressIndicator(color: Colors.white),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

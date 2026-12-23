@@ -201,7 +201,7 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
             const SizedBox(height: 8),
             Text(
               '${'created'.tr}: ${_formatDate(entry.createdAt)}\n'
-              '${'updated'.tr}: ${_formatDate(entry.updatedAt)}',
+              '${'updated'.tr}: ${_formatDate(entry.updatedAt)}\n${'password_age'.trParams({'days': '${entry.passwordAgeDays}'})}',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],

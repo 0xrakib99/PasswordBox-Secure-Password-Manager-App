@@ -11,6 +11,8 @@ class VaultEntry {
     this.favorite = false,
     required this.createdAt,
     required this.updatedAt,
+    this.lastUsedAt = 0,
+    this.passwordUpdatedAt = 0,
   });
 
   final String id;
@@ -24,6 +26,17 @@ class VaultEntry {
   final bool favorite;
   final int createdAt;
   final int updatedAt;
+  final int lastUsedAt;
+  final int passwordUpdatedAt;
+
+  int get passwordAgeDays {
+    final base = passwordUpdatedAt > 0 ? passwordUpdatedAt : updatedAt;
+    if (base <= 0) return 0;
+    final days = DateTime.now()
+        .difference(DateTime.fromMillisecondsSinceEpoch(base))
+        .inDays;
+    return days < 0 ? 0 : days;
+  }
 
   static const List<String> categories = <String>[
     'social',
@@ -45,6 +58,8 @@ class VaultEntry {
     String? note,
     bool? favorite,
     int? updatedAt,
+    int? lastUsedAt,
+    int? passwordUpdatedAt,
   }) {
     return VaultEntry(
       id: id,
@@ -58,6 +73,8 @@ class VaultEntry {
       favorite: favorite ?? this.favorite,
       createdAt: createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      lastUsedAt: lastUsedAt ?? this.lastUsedAt,
+      passwordUpdatedAt: passwordUpdatedAt ?? this.passwordUpdatedAt,
     );
   }
 
@@ -73,6 +90,8 @@ class VaultEntry {
     'favorite': favorite,
     'createdAt': createdAt,
     'updatedAt': updatedAt,
+    'lastUsedAt': lastUsedAt,
+    'passwordUpdatedAt': passwordUpdatedAt,
   };
 
   factory VaultEntry.fromJson(Map<String, dynamic> json) {
@@ -88,6 +107,10 @@ class VaultEntry {
       favorite: (json['favorite'] as bool?) ?? false,
       createdAt: (json['createdAt'] as num?)?.toInt() ?? 0,
       updatedAt: (json['updatedAt'] as num?)?.toInt() ?? 0,
+      lastUsedAt: (json['lastUsedAt'] as num?)?.toInt() ?? 0,
+      passwordUpdatedAt:
+          (json['passwordUpdatedAt'] as num?)?.toInt() ??
+          ((json['updatedAt'] as num?)?.toInt() ?? 0),
     );
   }
 

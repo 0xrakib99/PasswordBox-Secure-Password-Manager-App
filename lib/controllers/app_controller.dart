@@ -11,11 +11,16 @@ import 'package:hive/hive.dart';
 import 'package:local_auth/local_auth.dart';
 
 import '../core/crypto_service.dart';
+import '../core/security_audit.dart';
 import '../data/backup_service.dart';
+import '../data/secure_item.dart';
+import '../data/secure_item_repository.dart';
 import '../data/vault_entry.dart';
 import '../data/vault_repository.dart';
 
 enum VaultLockState { loading, setup, locked, unlocked }
+
+enum VaultSort { recent, name, oldestPassword, recentlyUsed }
 
 abstract class SecureStore {
   Future<String?> read(String key);
@@ -108,6 +113,19 @@ class AppController extends GetxController with WidgetsBindingObserver {
   final RxBool busy = false.obs;
   final RxString searchQuery = ''.obs;
   final RxString selectedCategory = 'all'.obs;
+  final Rx<VaultSort> sortMode = VaultSort.recent.obs;
+  final RxBool favoritesOnly = false.obs;
+  final RxBool weakOnly = false.obs;
+  final RxList<SecureNote> notes = <SecureNote>[].obs;
+  final RxList<BankCard> cards = <BankCard>[].obs;
+  final RxList<GeneratorHistoryItem> generatorHistory =
+      <GeneratorHistoryItem>[].obs;
+  final RxInt themeSeed = 0xFF3949AB.obs;
+  final RxInt clipboardSeconds = 30.obs;
+  late final SecureItemRepository _secureItems = SecureItemRepository(
+    _vaultRepository.box,
+    _crypto,
+  );
 
   final Rx<ThemeMode> themeMode = ThemeMode.system.obs;
   final RxString localeCode = 'bn'.obs;
@@ -132,13 +150,35 @@ class AppController extends GetxController with WidgetsBindingObserver {
 
   int get categoryCount => entries.map((e) => e.category).toSet().length;
 
+  SecurityReport get securityReport => SecurityAudit.analyze(entries.toList());
+  List<VaultEntry> get recentlyUsed {
+    final used = entries.where((e) => e.lastUsedAt > 0).toList()
+      ..sort((a, b) => b.lastUsedAt.compareTo(a.lastUsedAt));
+    return used.take(5).toList();
+  }
+
   List<VaultEntry> get filteredEntries {
-    return entries.where((e) {
+    final result = entries.where((e) {
       final categoryOk =
           selectedCategory.value == 'all' ||
           e.category == selectedCategory.value;
-      return categoryOk && e.matches(searchQuery.value);
+      final favoriteOk = !favoritesOnly.value || e.favorite;
+      final weakOk = !weakOnly.value || SecurityAudit.isWeak(e.password);
+      return categoryOk && favoriteOk && weakOk && e.matches(searchQuery.value);
     }).toList();
+    switch (sortMode.value) {
+      case VaultSort.recent:
+        result.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      case VaultSort.name:
+        result.sort(
+          (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
+        );
+      case VaultSort.oldestPassword:
+        result.sort((a, b) => b.passwordAgeDays.compareTo(a.passwordAgeDays));
+      case VaultSort.recentlyUsed:
+        result.sort((a, b) => b.lastUsedAt.compareTo(a.lastUsedAt));
+    }
+    return result;
   }
 
   @override
@@ -173,6 +213,14 @@ class AppController extends GetxController with WidgetsBindingObserver {
     backgroundLock.value =
         (_settingsBox.get('backgroundLock', defaultValue: true) as bool?) ??
         true;
+    themeSeed.value =
+        (_settingsBox.get('themeSeed', defaultValue: 0xFF3949AB) as num?)
+            ?.toInt() ??
+        0xFF3949AB;
+    clipboardSeconds.value =
+        (_settingsBox.get('clipboardSeconds', defaultValue: 30) as num?)
+            ?.toInt() ??
+        30;
     biometricEnabled.value =
         (_settingsBox.get('biometricEnabled', defaultValue: false) as bool?) ??
         false;
@@ -204,6 +252,9 @@ class AppController extends GetxController with WidgetsBindingObserver {
       );
       _vaultKey = vaultKey;
       entries.clear();
+      notes.clear();
+      cards.clear();
+      generatorHistory.clear();
       lockState.value = VaultLockState.unlocked;
       _restartAutoLockTimer();
     } finally {
@@ -330,7 +381,12 @@ class AppController extends GetxController with WidgetsBindingObserver {
     }
     _vaultKey = null;
     entries.clear();
+    notes.clear();
+    cards.clear();
+    generatorHistory.clear();
     searchQuery.value = '';
+    favoritesOnly.value = false;
+    weakOnly.value = false;
     selectedCategory.value = 'all';
     _autoLockTimer?.cancel();
     if (lockState.value == VaultLockState.unlocked) {
@@ -344,6 +400,9 @@ class AppController extends GetxController with WidgetsBindingObserver {
     final key = _vaultKey;
     if (key == null) return;
     entries.assignAll(await _vaultRepository.loadAll(key));
+    notes.assignAll(await _secureItems.loadNotes(key));
+    cards.assignAll(await _secureItems.loadCards(key));
+    generatorHistory.assignAll(await _secureItems.loadHistory(key));
   }
 
   void _sortEntries() {
@@ -378,13 +437,109 @@ class AppController extends GetxController with WidgetsBindingObserver {
     );
   }
 
+  Future<void> markUsed(VaultEntry entry) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await saveEntry(entry.copyWith(lastUsedAt: now));
+  }
+
+  // ---- Secure notes / cards / generator history ---------------------------
+  Future<void> saveNote(SecureNote note) async {
+    final key = _vaultKey;
+    if (key == null) return;
+    await _secureItems.saveNote(note, key);
+    final i = notes.indexWhere((e) => e.id == note.id);
+    if (i >= 0) {
+      notes[i] = note;
+    } else {
+      notes.add(note);
+    }
+    notes.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    notes.refresh();
+  }
+
+  Future<void> deleteNote(String id) async {
+    await _secureItems.deleteNote(id);
+    notes.removeWhere((e) => e.id == id);
+  }
+
+  Future<void> saveCard(BankCard card) async {
+    final key = _vaultKey;
+    if (key == null) return;
+    await _secureItems.saveCard(card, key);
+    final i = cards.indexWhere((e) => e.id == card.id);
+    if (i >= 0) {
+      cards[i] = card;
+    } else {
+      cards.add(card);
+    }
+    cards.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    cards.refresh();
+  }
+
+  Future<void> deleteCard(String id) async {
+    await _secureItems.deleteCard(id);
+    cards.removeWhere((e) => e.id == id);
+  }
+
+  Future<void> addGeneratorHistory(String value, String mode) async {
+    final key = _vaultKey;
+    if (key == null || value.isEmpty) return;
+    if (generatorHistory.isNotEmpty && generatorHistory.first.value == value) {
+      return;
+    }
+    final item = GeneratorHistoryItem(
+      id: '${DateTime.now().microsecondsSinceEpoch}',
+      value: value,
+      mode: mode,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    await _secureItems.saveHistory(item, key);
+    generatorHistory.insert(0, item);
+    while (generatorHistory.length > 20) {
+      final removed = generatorHistory.removeLast();
+      await _secureItems.clearHistory();
+      for (final h in generatorHistory) {
+        await _secureItems.saveHistory(h, key);
+      }
+      // removed intentionally dropped beyond newest 20
+      assert(removed.id.isNotEmpty);
+    }
+  }
+
+  Future<void> clearGeneratorHistory() async {
+    await _secureItems.clearHistory();
+    generatorHistory.clear();
+  }
+
   // ---- Backup --------------------------------------------------------------
 
   Future<String> exportBackup(String backupPassword) =>
-      _backupService.exportBackup(entries.toList(), backupPassword);
+      _backupService.exportBackup(
+        entries.toList(),
+        backupPassword,
+        notes: notes.toList(),
+        cards: cards.toList(),
+      );
 
   Future<List<VaultEntry>> decryptBackup(String text, String backupPassword) =>
       _backupService.decryptBackup(text, backupPassword);
+  Future<BackupBundle> decryptBundle(String text, String backupPassword) =>
+      _backupService.decryptBundle(text, backupPassword);
+  Future<void> applyBundle(BackupBundle bundle) async {
+    await applyImport(bundle.entries);
+    for (final note in bundle.notes) {
+      final existing = notes.where((e) => e.id == note.id).toList();
+      if (existing.isEmpty || note.updatedAt > existing.first.updatedAt) {
+        await saveNote(note);
+      }
+    }
+    for (final card in bundle.cards) {
+      final existing = cards.where((e) => e.id == card.id).toList();
+      if (existing.isEmpty || card.updatedAt > existing.first.updatedAt) {
+        await saveCard(card);
+      }
+    }
+  }
 
   Future<MergeResult> applyImport(List<VaultEntry> incoming) async {
     final key = _vaultKey;
@@ -403,7 +558,9 @@ class AppController extends GetxController with WidgetsBindingObserver {
   Future<void> copyWithAutoClear(String text) async {
     await Clipboard.setData(ClipboardData(text: text));
     _clipboardTimer?.cancel();
-    _clipboardTimer = Timer(const Duration(seconds: 30), () async {
+    final seconds = clipboardSeconds.value;
+    if (seconds <= 0) return;
+    _clipboardTimer = Timer(Duration(seconds: seconds), () async {
       try {
         final current = await Clipboard.getData(Clipboard.kTextPlain);
         if (current?.text == text) {
@@ -430,6 +587,16 @@ class AppController extends GetxController with WidgetsBindingObserver {
       ThemeMode.dark => 'dark',
       ThemeMode.system => 'system',
     });
+  }
+
+  Future<void> setThemeSeed(int seed) async {
+    themeSeed.value = seed;
+    await _settingsBox.put('themeSeed', seed);
+  }
+
+  Future<void> setClipboardSeconds(int seconds) async {
+    clipboardSeconds.value = seconds;
+    await _settingsBox.put('clipboardSeconds', seconds);
   }
 
   Future<void> setAutoLockMinutes(int minutes) async {

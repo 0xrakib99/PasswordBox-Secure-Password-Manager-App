@@ -1,7 +1,20 @@
 import 'dart:convert';
 
 import '../core/crypto_service.dart';
+import 'secure_item.dart';
 import 'vault_entry.dart';
+
+class BackupBundle {
+  const BackupBundle({
+    required this.entries,
+    this.notes = const [],
+    this.cards = const [],
+  });
+  final List<VaultEntry> entries;
+  final List<SecureNote> notes;
+  final List<BankCard> cards;
+  int get totalCount => entries.length + notes.length + cards.length;
+}
 
 class MergeResult {
   const MergeResult({
@@ -32,16 +45,20 @@ class BackupService {
   final CryptoService _crypto;
 
   static const String formatName = 'passwordbox-backup';
-  static const int formatVersion = 1;
+  static const int formatVersion = 2;
 
   Future<String> exportBackup(
     List<VaultEntry> entries,
-    String backupPassword,
-  ) async {
+    String backupPassword, {
+    List<SecureNote> notes = const [],
+    List<BankCard> cards = const [],
+  }) async {
     final salt = _crypto.randomBytes(CryptoService.saltLength);
     final key = await _crypto.deriveKey(backupPassword, salt);
     final payload = jsonEncode(<String, dynamic>{
       'entries': entries.map((e) => e.toJson()).toList(),
+      'notes': notes.map((e) => e.toJson()).toList(),
+      'cards': cards.map((e) => e.toJson()).toList(),
     });
     final cipher = await _crypto.encryptString(key, payload);
     return const JsonEncoder.withIndent('  ').convert(<String, dynamic>{
@@ -60,10 +77,7 @@ class BackupService {
   /// Decrypts a backup. Throws [FormatException] for a wrong/corrupt file
   /// and an authentication error for a wrong backup password. Nothing is
   /// mutated here; the caller previews and confirms before merging.
-  Future<List<VaultEntry>> decryptBackup(
-    String text,
-    String backupPassword,
-  ) async {
+  Future<BackupBundle> decryptBundle(String text, String backupPassword) async {
     final decoded = jsonDecode(text);
     if (decoded is! Map<String, dynamic> || decoded['format'] != formatName) {
       throw const FormatException('Not a PasswordBox backup file');
@@ -87,11 +101,22 @@ class BackupService {
     );
     final plain = await _crypto.decryptString(key, cipher);
     final payload = jsonDecode(plain) as Map<String, dynamic>;
-    final list = payload['entries'] as List<dynamic>? ?? <dynamic>[];
-    return list
-        .map((e) => VaultEntry.fromJson(e as Map<String, dynamic>))
-        .toList();
+    List<T> parse<T>(String key, T Function(Map<String, dynamic>) fromJson) {
+      final list = payload[key] as List<dynamic>? ?? <dynamic>[];
+      return list.map((e) => fromJson(e as Map<String, dynamic>)).toList();
+    }
+
+    return BackupBundle(
+      entries: parse('entries', VaultEntry.fromJson),
+      notes: parse('notes', SecureNote.fromJson),
+      cards: parse('cards', BankCard.fromJson),
+    );
   }
+
+  Future<List<VaultEntry>> decryptBackup(
+    String text,
+    String backupPassword,
+  ) async => (await decryptBundle(text, backupPassword)).entries;
 
   /// Last-write-wins merge by entry id. Importing the same backup twice
   /// changes nothing the second time.

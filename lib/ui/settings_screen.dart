@@ -7,7 +7,7 @@ import 'package:get/get.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../controllers/app_controller.dart';
-import '../data/vault_entry.dart';
+import '../data/backup_service.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -156,9 +156,9 @@ class SettingsScreen extends StatelessWidget {
   Future<void> _importFromText(AppController controller, String text) async {
     final password = await _askBackupPassword(confirm: false);
     if (password == null) return;
-    final List<VaultEntry> incoming;
+    final BackupBundle incoming;
     try {
-      incoming = await controller.decryptBackup(text, password);
+      incoming = await controller.decryptBundle(text, password);
     } catch (_) {
       Get.snackbar('app_name'.tr, 'backup_wrong'.tr);
       return;
@@ -168,7 +168,7 @@ class SettingsScreen extends StatelessWidget {
         title: Text('backup_import'.tr),
         content: Text(
           'import_preview'.trParams(<String, String>{
-            'count': '${incoming.length}',
+            'count': '${incoming.totalCount}',
           }),
         ),
         actions: <Widget>[
@@ -184,7 +184,14 @@ class SettingsScreen extends StatelessWidget {
       ),
     );
     if (!(confirmed ?? false)) return;
-    final result = await controller.applyImport(incoming);
+    final result = await controller.applyImport(incoming.entries);
+    await controller.applyBundle(
+      BackupBundle(
+        entries: const [],
+        notes: incoming.notes,
+        cards: incoming.cards,
+      ),
+    );
     Get.snackbar(
       'app_name'.tr,
       'import_done'.trParams(<String, String>{
@@ -352,6 +359,8 @@ class SettingsScreen extends StatelessWidget {
       final biometricEnabled = controller.biometricEnabled.value;
       final autoLock = controller.autoLockMinutes.value;
       final backgroundLock = controller.backgroundLock.value;
+      final themeSeed = controller.themeSeed.value;
+      final clipboardSeconds = controller.clipboardSeconds.value;
       return ListView(
         padding: const EdgeInsets.all(16),
         children: <Widget>[
@@ -395,6 +404,60 @@ class SettingsScreen extends StatelessWidget {
                       onSelectionChanged: (selection) =>
                           controller.setThemeMode(selection.first),
                     ),
+                  ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.palette_rounded),
+                  title: Text('theme_color'.tr),
+                  subtitle: Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Wrap(
+                      spacing: 10,
+                      children:
+                          [
+                                0xFF3949AB,
+                                0xFF00897B,
+                                0xFF8E24AA,
+                                0xFFEF6C00,
+                                0xFFC62828,
+                                0xFF1565C0,
+                              ]
+                              .map(
+                                (seed) => InkWell(
+                                  onTap: () => controller.setThemeSeed(seed),
+                                  child: CircleAvatar(
+                                    backgroundColor: Color(seed),
+                                    child: themeSeed == seed
+                                        ? const Icon(
+                                            Icons.check_rounded,
+                                            color: Colors.white,
+                                          )
+                                        : null,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                    ),
+                  ),
+                ),
+                ListTile(
+                  leading: const Icon(Icons.content_paste_off_rounded),
+                  title: Text('clipboard_clear'.tr),
+                  trailing: DropdownButton<int>(
+                    value: clipboardSeconds,
+                    items: [10, 30, 60, 120, 0]
+                        .map(
+                          (v) => DropdownMenuItem(
+                            value: v,
+                            child: Text(
+                              v == 0 ? 'never'.tr : '$v ${'seconds'.tr}',
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) controller.setClipboardSeconds(v);
+                    },
                   ),
                 ),
               ],

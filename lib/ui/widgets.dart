@@ -3,6 +3,7 @@ import 'package:get/get.dart';
 
 import '../controllers/app_controller.dart';
 import '../core/password_generator.dart';
+import '../core/security_audit.dart';
 import '../data/vault_entry.dart';
 import 'entry_detail_screen.dart';
 
@@ -59,7 +60,11 @@ class EntryTile extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
-        subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text(
+          '$subtitle • ${'password_age'.trParams({'days': '${entry.passwordAgeDays}'})}${SecurityAudit.isWeak(entry.password) ? ' • ⚠' : ''}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
@@ -68,6 +73,7 @@ class EntryTile extends StatelessWidget {
               icon: const Icon(Icons.copy_rounded),
               onPressed: () async {
                 await controller.copyWithAutoClear(entry.password);
+                await controller.markUsed(entry);
                 Get.snackbar('app_name'.tr, 'copied'.tr);
               },
             ),

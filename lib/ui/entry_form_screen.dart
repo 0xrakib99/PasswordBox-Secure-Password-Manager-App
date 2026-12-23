@@ -72,6 +72,13 @@ class _EntryFormScreenState extends State<EntryFormScreen> {
       favorite: _favorite,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
+      lastUsedAt: existing?.lastUsedAt ?? 0,
+      passwordUpdatedAt:
+          (existing == null || existing.password != _password.text)
+          ? now
+          : (existing.passwordUpdatedAt > 0
+                ? existing.passwordUpdatedAt
+                : existing.updatedAt),
     );
     await controller.saveEntry(entry);
     Get.back<void>();

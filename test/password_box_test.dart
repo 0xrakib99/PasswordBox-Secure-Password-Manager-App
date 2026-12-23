@@ -8,6 +8,9 @@ import 'package:hive/hive.dart';
 import 'package:password_box/controllers/app_controller.dart';
 import 'package:password_box/core/crypto_service.dart';
 import 'package:password_box/core/password_generator.dart';
+import 'package:password_box/core/security_audit.dart';
+import 'package:password_box/data/secure_item.dart';
+import 'package:password_box/data/secure_item_repository.dart';
 import 'package:password_box/core/translations.dart';
 import 'package:password_box/data/backup_service.dart';
 import 'package:password_box/data/vault_entry.dart';
@@ -330,6 +333,120 @@ void main() {
       expect(find.text('Generate password'), findsOneWidget);
       expect(find.byType(Slider), findsOneWidget);
       expect(find.byType(SwitchListTile), findsNWidgets(5));
+    });
+  });
+  group('Premium v2', () {
+    test('generator modes: PIN, passphrase, pronounceable', () {
+      final g = PasswordGenerator();
+      expect(
+        RegExp(r'^\d{6}$').hasMatch(
+          g.generate(
+            const GeneratorOptions(mode: GeneratorMode.pin, length: 6),
+          ),
+        ),
+        isTrue,
+      );
+      final phrase = g.generate(
+        const GeneratorOptions(mode: GeneratorMode.passphrase, wordCount: 4),
+      );
+      expect(phrase.split('-').length, 5);
+      final pron = g.generate(
+        const GeneratorOptions(mode: GeneratorMode.pronounceable, length: 10),
+      );
+      expect(pron.length, 12);
+      expect(RegExp(r'\d{2}$').hasMatch(pron), isTrue);
+    });
+
+    test('security score flags weak, duplicate and old', () {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final old = now - const Duration(days: 200).inMilliseconds;
+      VaultEntry e(String id, String pw, int pwAt) => VaultEntry(
+        id: id,
+        title: id,
+        password: pw,
+        createdAt: old,
+        updatedAt: now,
+        passwordUpdatedAt: pwAt,
+      );
+      final report = SecurityAudit.analyze([
+        e('a', 'abc', now),
+        e('b', 'Str0ng!Passw0rd#1', now),
+        e('c', 'Str0ng!Passw0rd#1', old),
+      ]);
+      expect(report.weak.map((x) => x.id), contains('a'));
+      expect(report.duplicates.length, 2);
+      expect(report.old.map((x) => x.id), contains('c'));
+      expect(report.score, lessThan(100));
+      expect(SecurityAudit.analyze(const []).score, 100);
+    });
+
+    test('secure notes, cards and history are ciphertext only', () async {
+      final dir = await Directory.systemTemp.createTemp('pb_v2_test');
+      Hive.init(dir.path);
+      final box = await Hive.openBox<dynamic>('vault_v2_test');
+      try {
+        final crypto = CryptoService();
+        final key = crypto.randomBytes(32);
+        final repo = SecureItemRepository(box, crypto);
+        await repo.saveNote(
+          const SecureNote(
+            id: 'n1',
+            title: 'SecretTitle',
+            body: 'hidden body text',
+            createdAt: 1,
+            updatedAt: 2,
+          ),
+          key,
+        );
+        await repo.saveCard(
+          const BankCard(
+            id: 'c1',
+            title: 'MyBank',
+            cardholder: 'Rakib',
+            number: '4111111111111111',
+            expiry: '12/30',
+            cvv: '123',
+            createdAt: 1,
+            updatedAt: 2,
+          ),
+          key,
+        );
+        await repo.saveHistory(
+          const GeneratorHistoryItem(
+            id: 'h1',
+            value: 'Gen3rated!Value',
+            mode: 'password',
+            createdAt: 3,
+          ),
+          key,
+        );
+        final raw = box.values.join();
+        expect(raw.contains('SecretTitle'), isFalse);
+        expect(raw.contains('hidden body'), isFalse);
+        expect(raw.contains('4111111111111111'), isFalse);
+        expect(raw.contains('Gen3rated'), isFalse);
+        expect((await repo.loadNotes(key)).first.body, 'hidden body text');
+        expect((await repo.loadCards(key)).first.last4, '1111');
+        expect((await repo.loadHistory(key)).first.value, 'Gen3rated!Value');
+        // Vault loadAll must skip prefixed secure items (v1 compatibility).
+        expect(await VaultRepository(box, crypto).loadAll(key), isEmpty);
+      } finally {
+        await box.close();
+        await Hive.close();
+        if (await dir.exists()) await dir.delete(recursive: true);
+      }
+    });
+
+    test('v1 entry JSON without new fields still parses', () {
+      final entry = VaultEntry.fromJson(<String, dynamic>{
+        'id': 'old1',
+        'title': 'Old',
+        'password': 'x',
+        'createdAt': 10,
+        'updatedAt': 20,
+      });
+      expect(entry.lastUsedAt, 0);
+      expect(entry.passwordUpdatedAt, 20);
     });
   });
 }

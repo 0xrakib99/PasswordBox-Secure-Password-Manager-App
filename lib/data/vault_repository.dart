@@ -17,10 +17,12 @@ class VaultRepository {
   final CryptoService _crypto;
 
   int get rawCount => _box.length;
+  Box<dynamic> get box => _box;
 
   Future<List<VaultEntry>> loadAll(List<int> vaultKey) async {
     final entries = <VaultEntry>[];
     for (final key in _box.keys) {
+      if (key is String && key.contains(':')) continue;
       final raw = _box.get(key);
       if (raw is! String) continue;
       final plain = await _crypto.decryptString(vaultKey, raw);

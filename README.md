@@ -13,14 +13,23 @@ no server, works fully offline.
 - **Search** — find accounts by name, username, email, website or note
 - **Password Generator** — strong random passwords with length and
   character options, strength meter, exclude-ambiguous toggle
-- **Copy password** — one tap, clipboard auto-clears after 30 seconds
+- **Copy password** — one tap, clipboard auto-clears after a configurable time (default 30 seconds)
 - **Favorites** — keep important passwords separate
 - **Biometric lock** — fingerprint / face unlock (Android/iOS)
 - **Auto lock** — after inactivity (1/5/15/30 min or never) and when the
   app goes to the background
 - **Encrypted backup & restore** — export/import a backup file protected
   by its own backup password; merge is last-write-wins and idempotent
+- **Premium v2** — gradient dashboard/splash, security score with
+  weak/reused/old (180+ day) password warnings, vault sort/filter,
+  recently used, password age, favorites quick access
+- **Generator modes** — password, PIN, passphrase and pronounceable,
+  with encrypted generator history (newest 20)
+- **Secure notes & bank cards** — full CRUD, AES-256-GCM encrypted like
+  passwords, included in encrypted backups (format v2; v1 backups restore)
+- Theme color picker and clipboard clear-time setting
 - Bangla + English UI, Material 3, light/dark/system theme
+- Offline-first: encrypted cloud backup is planned later, not included yet
 
 ## Security design
 
@@ -60,4 +69,4 @@ flutter run
 flutter test
 ```
 
-App ID: `com.rakib.passwordbox` · Version 1.0.0+1
+App ID: `com.rakib.passwordbox` · Version 1.0.0+2
